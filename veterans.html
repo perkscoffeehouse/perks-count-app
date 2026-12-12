@@ -327,7 +327,7 @@ header .sub { font-size: 12px; opacity: 0.85; margin-top: 2px; }
 <body>
 
 <header>
-  <h1>Perks Count App <span style="font-size:12px;opacity:0.7;">v17.7.17</span></h1>
+  <h1>Perks Count App <span style="font-size:12px;opacity:0.7;">v17.7.18</span></h1>
   <div class="sub" id="header-sub">Select a store to begin</div>
 </header>
 
@@ -899,7 +899,7 @@ header .sub { font-size: 12px; opacity: 0.85; margin-top: 2px; }
     <div id="sp-list"></div>
   </div>
 </section>
-<footer id="app-footer">Perks Count App v17.7.17</footer>
+<footer id="app-footer">Perks Count App v17.7.18</footer>
 
 <div class="bottom-bar" id="bottom-bar" style="display:none;">
   <button class="btn-reset" onclick="resetCounts()">Reset</button>
@@ -1190,6 +1190,11 @@ function showSection(sec) {
   if (sec === 'receive' && typeof renderReceive === 'function') { try { renderReceive(); } catch(e) {} }
   if (sec === 'transfers' && typeof v176RenderTransfers === 'function') { try { v176RenderTransfers(); } catch(e) {} }
   if (sec === 'meeting' && typeof renderMeeting === 'function') { try { renderMeeting(); } catch(e) {} }
+  // v17.7.18: Tasks re-renders on entry, like every other
+  // section — it was the one branch missing here, so a list
+  // cleared while another section was showing still painted
+  // yesterday's boxes when the crew tapped in.
+  if (sec === 'tasks' && typeof renderTasks === 'function') { try { renderTasks(); } catch(e) {} }
 }
 
 // ===== TAB PILLS =====
@@ -1376,7 +1381,15 @@ function taskRolloverIfNewPeriod() {
   try {
     const now = new Date();
     const todayStr = now.toDateString();
-    const weekStr = now.getFullYear() + '-W' + Math.ceil(now.getDate() / 7);
+    // v17.7.18: the weekly stamp is the Monday of the current
+    // week (YYYY-MM-DD), so weekly checks clear on Mondays,
+    // matching the 2 AM sheet reset. The old ceil(day/7) key
+    // cleared them on the 8th/15th/22nd/29th instead. Stamps
+    // written by older builds do not match the new format, so
+    // weekly checks clear once more on the first run of this
+    // build — the safe direction.
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+    const weekStr = monday.getFullYear() + '-' + pad2(monday.getMonth() + 1) + '-' + pad2(monday.getDate());
     const monthStr = now.getFullYear() + '-' + now.getMonth();
 
     const lastDaily = localStorage.getItem('perksTasksDailyV11');
@@ -9442,9 +9455,15 @@ try { setInterval(b26RecvBannerTick, 5000); } catch (e) {}
   async function wnMaybeMorningReset() {
     if (WN.resetBusy || !wnMorningOwed()) return;
     try { if (document.visibilityState && document.visibilityState !== 'visible') return; } catch (e) {}
-    var sec = '';
-    try { sec = currentSection; } catch (e) {}
-    if (sec !== 'today') return; // mid-task elsewhere: the debt waits for the return home
+    // v17.7.18: the Today-section gate is gone (candidate fix
+    // (c) from Dec 2026, adopted in the Dec 12, 2026 stuck-
+    // checkmarks diagnosis): the reset is paid on the first
+    // evaluator tick of a new day whatever section is showing,
+    // so an iPad left sitting on Tasks or Count overnight also
+    // starts the day on a fresh read. The visibility gate above
+    // and the form-busy gate below still outrank it — an entry
+    // in progress is never disturbed, and the debt simply
+    // waits for the next tick.
     if (wnFormBusy()) return; // an entry in progress outranks the reset
     WN.resetBusy = true;
     try {
@@ -9514,6 +9533,25 @@ try { setInterval(b26RecvBannerTick, 5000); } catch (e) {}
   // ---------- the clock ----------
   function wnEvaluator() {
     try {
+      // v17.7.18: the task rollover rides this clock. It used to
+      // run only at page load and on foreground events, and an
+      // iPad that sleeps with the app in front may deliver none
+      // of those — so yesterday's task checkmarks survived
+      // until a manual refresh (Ken's report, Dec 12, 2026).
+      // The rollover writes only the task keys in localStorage
+      // and is a no-op when the stamps already match today, so
+      // running it every tick costs nothing; when it clears
+      // checks, Tasks repaints from the cleared state whether
+      // or not it is on screen (the condition onReadUpdated
+      // uses). It runs ahead of the hidden check below on
+      // purpose: it fetches nothing, and a backgrounded page
+      // that does get a tick should still start the day clean.
+      try {
+        if (typeof taskRolloverIfNewPeriod === 'function' && taskRolloverIfNewPeriod()) {
+          var v17718ts = document.getElementById('tasks-section');
+          if (v17718ts && v17718ts.innerHTML && typeof renderTasks === 'function') renderTasks();
+        }
+      } catch (e) {}
       if (document.visibilityState && document.visibilityState !== 'visible') return; // hidden: no fetches at all
       if (wnMorningOwed()) wnMaybeMorningReset();
       if (Date.now() - WN.lastCheckAt >= WN.TICK_MS) { WN.lastCheckAt = Date.now(); wnCheck(); }
